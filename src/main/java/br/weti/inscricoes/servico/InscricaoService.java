@@ -12,7 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,13 +25,16 @@ public class InscricaoService {
     private final InscricaoRepository inscricaoRepository;
     private final ParticipanteRepository participanteRepository;
     private final AtividadeRepository atividadeRepository;
+    private final Notificador notificador;
 
     public InscricaoService(InscricaoRepository inscricaoRepository,
                             ParticipanteRepository participanteRepository,
-                            AtividadeRepository atividadeRepository) {
+                            AtividadeRepository atividadeRepository,
+                            Notificador notificador) {
         this.inscricaoRepository = inscricaoRepository;
         this.participanteRepository = participanteRepository;
         this.atividadeRepository = atividadeRepository;
+        this.notificador = notificador;
     }
 
     @Transactional
@@ -95,9 +97,9 @@ public class InscricaoService {
         }
 
         if (inscricao.getStatus() == StatusInscricao.CONFIRMADA) {
-            notificarConfirmacao(inscricao);
+            notificador.confirmacao(inscricao);
         } else {
-            notificarListaEspera(inscricao, posicaoNaFila);
+            notificador.listaEspera(inscricao, posicaoNaFila);
         }
 
         return montarResposta(inscricao, posicaoNaFila, vagasRestantes);
@@ -113,7 +115,7 @@ public class InscricaoService {
 
         boolean eraConfirmada = inscricao.getStatus() == StatusInscricao.CONFIRMADA;
         inscricao.cancelar();
-        notificarCancelamento(inscricao);
+        notificador.cancelamento(inscricao);
 
         if (eraConfirmada) {
             // promove a inscrição em espera mais antiga, sem revalidar limite nem choque de horário
@@ -121,7 +123,7 @@ public class InscricaoService {
                             inscricao.getAtividade().getId(), StatusInscricao.LISTA_ESPERA)
                     .ifPresent(proxima -> {
                         proxima.confirmar();
-                        notificarConfirmacao(proxima);
+                        notificador.confirmacao(proxima);
                     });
         }
     }
@@ -164,30 +166,4 @@ public class InscricaoService {
         return resposta;
     }
 
-    private void notificarConfirmacao(Inscricao inscricao) {
-        Participante p = inscricao.getParticipante();
-        Atividade a = inscricao.getAtividade();
-        DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
-        String corpo = "Olá, " + p.getNome() + "!\n"
-                + "Sua inscrição em \"" + a.getTitulo() + "\" foi confirmada.\n"
-                + "Início: " + a.getInicio().format(f) + "\n"
-                + "Carga horária: " + calcularCargaHoraria(a) + "h\n"
-                + "Equipe wETI";
-        System.out.println("[EMAIL para " + p.getEmail() + "]\n" + corpo);
-    }
-
-    private void notificarListaEspera(Inscricao inscricao, int posicaoNaFila) {
-        Participante p = inscricao.getParticipante();
-        Atividade a = inscricao.getAtividade();
-        System.out.println("[EMAIL para " + p.getEmail() + "]\n"
-                + "Olá, " + p.getNome() + "!\n"
-                + "A atividade \"" + a.getTitulo() + "\" está lotada. "
-                + "Você está na lista de espera na posição " + posicaoNaFila + ".\n"
-                + "Equipe wETI");
-    }
-
-    private void notificarCancelamento(Inscricao inscricao) {
-        System.out.println("[EMAIL para " + inscricao.getParticipante().getEmail() + "]\n"
-                + "Sua inscrição em \"" + inscricao.getAtividade().getTitulo() + "\" foi cancelada.");
-    }
 }
