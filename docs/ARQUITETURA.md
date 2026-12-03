@@ -1,0 +1,186 @@
+# Arquitetura — `inscricoes-weti`
+
+Documento de referência da API de inscrições do wETI 2026. Descreve as camadas, o modelo de
+domínio e o contrato HTTP atual.
+
+- **Stack:** Java 21, Spring Boot 3.5, Spring Data JPA, Hibernate, H2 em memória, Bean Validation.
+- **Build:** Maven Wrapper (`./mvnw` ou `.\mvnw.cmd` no Windows).
+- **Porta padrão:** `8080`.
+- **Banco:** `jdbc:h2:mem:weti` (usuário `SA`, sem senha), schema recriado a cada inicialização
+  (`spring.jpa.hibernate.ddl-auto=create-drop`). Console em `/h2-console`.
+
+## Camadas
+
+```mermaid
+flowchart LR
+    C[Cliente HTTP] --> W["web<br/>Controllers + DTOs + ErroHandler"]
+    W --> S["servico<br/>regras de negócio + @Transactional"]
+    S --> R["repositorio<br/>Spring Data JPA"]
+    R --> DB[("H2 em memória")]
+    W -. erros .-> H["ErroHandler<br/>ProblemDetail 404/422"]
+    S --> D["dominio<br/>entidades e enums"]
+```
+
+| Camada | Pacote | Responsabilidade | Principais classes |
+|---|---|---|---|
+| Web | `br.weti.inscricoes.web` | Expõe REST, valida entrada (`@Valid`), define status HTTP, traduz exceções em `ProblemDetail`. Sem regra de negócio. | `EventoController`, `ParticipanteController`, `InscricaoController`, `ErroHandler` |
+| Serviço | `br.weti.inscricoes.servico` | Regras de negócio e limites transacionais. | `InscricaoService`, `ParticipanteService`, `RegraNegocioException`, `RecursoNaoEncontradoException` |
+| Repositório | `br.weti.inscricoes.repositorio` | Persistência via interfaces do Spring Data JPA; consultas derivadas do nome do método. | `EventoRepository`, `AtividadeRepository`, `ParticipanteRepository`, `InscricaoRepository` |
+| Domínio | `br.weti.inscricoes.dominio` | Entidades JPA e enums. Estado alterado por métodos (`cancelar()`), sem lógica de aplicação. | `Evento`, `Atividade`, `Participante`, `Inscricao`, `TipoAtividade`, `StatusInscricao` |
+| Infraestrutura | `br.weti.inscricoes` | Bootstrap e carga inicial. | `InscricoesApplication`, `DadosIniciais` |
+
+**Fluxo de uma requisição:** Controller recebe e valida o DTO → chama o serviço → serviço aplica
+as regras e chama os repositórios → Hibernate executa o SQL no H2 → resposta é montada e
+serializada em JSON. `RegraNegocioException` vira **422** e `RecursoNaoEncontradoException` vira
+**404**, ambas como `application/problem+json` (`ErroHandler`).
+
+## Entidades e relacionamentos
+
+```mermaid
+classDiagram
+    class Evento {
+        +Long id
+        +String nome
+        +String local
+        +LocalDate dataInicio
+        +LocalDate dataFim
+    }
+
+    class Atividade {
+        +Long id
+        +String titulo
+        +TipoAtividade tipo
+        +LocalDateTime inicio
+        +LocalDateTime fim
+        +int vagas
+    }
+
+    class Participante {
+        +Long id
+        +String nome
+        +String email
+        +String instituicao
+    }
+
+    class Inscricao {
+        +Long id
+        +LocalDateTime dataHora
+        +StatusInscricao status
+        +cancelar()
+    }
+
+    class TipoAtividade {
+        <<enumeration>>
+        MINICURSO
+        PALESTRA
+        OFICINA
+    }
+
+    class StatusInscricao {
+        <<enumeration>>
+        CONFIRMADA
+        CANCELADA
+    }
+
+    Evento "1" --> "0..*" Atividade : possui
+    Participante "1" --> "0..*" Inscricao : faz
+    Atividade "1" --> "0..*" Inscricao : recebe
+    Atividade --> TipoAtividade : classifica
+    Inscricao --> StatusInscricao : estado
+```
+
+### Detalhes do mapeamento
+
+| Entidade | Tabela | Campos / restrições |
+|---|---|---|
+| `Evento` | `evento` | `id` (PK gerada), `nome`, `local`, `dataInicio`, `dataFim` |
+| `Atividade` | `atividade` | `id` (PK), `titulo`, `tipo` (enum `STRING`), `inicio`, `fim`, `vagas`, `evento_id` (FK `NOT NULL`) |
+| `Participante` | `participante` | `id` (PK), `nome`, `email` (**unique**), `instituicao` |
+| `Inscricao` | `inscricao` | `id` (PK), `participante_id` (FK `NOT NULL`), `atividade_id` (FK `NOT NULL`), `dataHora`, `status` (enum `STRING`) |
+
+- As associações são **unidirecionais** (`@ManyToOne` em `Atividade` e `Inscricao`); não há
+  coleções `@OneToMany` nas entidades pai.
+- `Atividade.evento` tem `@JsonIgnore`: o evento não aparece no JSON de atividade.
+- `Inscricao` é uma entidade de associação com atributos próprios (`dataHora`, `status`), não uma
+  simples tabela de junção.
+- Não há `cascade` nem `orphanRemoval`; não existem endpoints para excluir evento, atividade ou
+  participante.
+- `Inscricao` nasce com status `CONFIRMADA`; `cancelar()` muda para `CANCELADA`.
+
+## Endpoints
+
+Base: `http://localhost:8080`. Datas/horas em ISO-8601; enums em maiúsculas.
+
+| Método | Caminho | Entrada | Resposta de sucesso | Status | Descrição |
+|---|---|---|---|---|---|
+| `GET` | `/api/eventos` | — | `Evento[]` | `200` | Lista todos os eventos. |
+| `POST` | `/api/eventos` | `{ nome, local, dataInicio, dataFim }` | `Evento` | `201` | Cria evento. `nome`, `dataInicio` e `dataFim` obrigatórios; `dataFim` não pode ser anterior a `dataInicio` (**422**). |
+| `GET` | `/api/eventos/{id}/atividades` | — | `AtividadeResposta[]` | `200` | Atividades do evento, ordenadas por início, com `vagasRestantes`. Evento inexistente retorna lista vazia. |
+| `POST` | `/api/eventos/{id}/atividades` | `{ titulo, tipo, inicio, fim, vagas }` | `AtividadeResposta` | `201` | Cria atividade no evento. `tipo` ∈ `MINICURSO`, `PALESTRA`, `OFICINA`; `vagas >= 1`; `fim` deve ser depois de `inicio` (**422**); evento inexistente **404**. |
+| `POST` | `/api/participantes` | `{ nome, email, instituicao }` | `Participante` | `201` | Cadastra participante. `nome` e `email` obrigatórios; e-mail normalizado e único (**422** se duplicado). |
+| `GET` | `/api/participantes/{id}` | — | `Participante` | `200` | Busca participante; inexistente **404**. |
+| `GET` | `/api/participantes/{id}/inscricoes` | — | `Inscricao[]` | `200` | Inscrições do participante (confirmadas e canceladas); participante inexistente **404**. |
+| `POST` | `/api/inscricoes` | `{ participanteId, atividadeId }` | `{ id, participante, atividade, status, cargaHoraria, vagasRestantes }` | `201` | Cria inscrição `CONFIRMADA`. Participante/atividade inexistentes **404**; regras de negócio violadas **422**. |
+| `DELETE` | `/api/inscricoes/{id}` | — | — | `204` | Cancela inscrição (`CANCELADA`). Inexistente **404**; já cancelada **422**. |
+
+### Exemplo de resposta — `AtividadeResposta`
+
+```json
+{
+  "id": 3,
+  "titulo": "Agentes de Codificação",
+  "tipo": "MINICURSO",
+  "inicio": "2026-12-08T13:00:00",
+  "fim": "2026-12-08T17:00:00",
+  "vagas": 30,
+  "vagasRestantes": 29
+}
+```
+
+### Regras aplicadas em `POST /api/inscricoes`
+
+1. Participante e atividade precisam existir.
+2. Não pode haver outra inscrição `CONFIRMADA` do mesmo participante na mesma atividade.
+3. Máximo de **4** inscrições `CONFIRMADA` por participante.
+4. Sem sobreposição de horário com atividades já confirmadas (intervalos adjacentes não conflitam).
+5. Precisa haver vaga: `inscritos < vagas`.
+6. Carga horária: palestra = 1h; oficina = duração × 1,5; minicurso = duração.
+
+Inscrições `CANCELADA` não contam para duplicidade, limite, conflito nem vagas.
+
+## Erros
+
+Formato `ProblemDetail` (`application/problem+json`):
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "Atividade lotada",
+  "instance": "/api/inscricoes"
+}
+```
+
+| Situação | Status |
+|---|---|
+| Corpo inválido / campo obrigatório ausente | `400` |
+| Recurso não encontrado | `404` |
+| Regra de negócio violada | `422` |
+
+## Limitações conhecidas
+
+- Sem autenticação/autorização: todos os endpoints são abertos.
+- H2 em memória: dados criados via API são perdidos ao reiniciar; o seed é recriado.
+- Validações de vagas/duplicidade não são atômicas; requisições concorrentes podem furar limites.
+- `GET /api/eventos/{id}/atividades` não valida a existência do evento (retorna `200 []`).
+- O “e-mail” de confirmação/cancelamento é apenas `System.out.println`.
+- Consultas como `findByAtividadeIdAndStatus(...).size()` carregam as linhas para contar, em vez de
+  usar `count`.
+
+## Referências
+
+- `README.md` — visão geral e roteiros do minicurso.
+- `AGENTS.md` — comandos e convenções para agentes de codificação.
+- `docs/notas-legado.md` — regras herdadas do sistema anterior.
+- `src/main/java/br/weti/inscricoes/DadosIniciais.java` — dados de exemplo e IDs do seed.
