@@ -19,21 +19,21 @@ import java.util.Map;
 @Service
 public class InscricaoService {
 
-    static final int LIMITE_INSCRICOES_POR_PARTICIPANTE = 4;
-    static final int LIMITE_LISTA_ESPERA = 10;
-
     private final InscricaoRepository inscricaoRepository;
     private final ParticipanteRepository participanteRepository;
     private final AtividadeRepository atividadeRepository;
+    private final ValidadorInscricao validador;
     private final Notificador notificador;
 
     public InscricaoService(InscricaoRepository inscricaoRepository,
                             ParticipanteRepository participanteRepository,
                             AtividadeRepository atividadeRepository,
+                            ValidadorInscricao validador,
                             Notificador notificador) {
         this.inscricaoRepository = inscricaoRepository;
         this.participanteRepository = participanteRepository;
         this.atividadeRepository = atividadeRepository;
+        this.validador = validador;
         this.notificador = notificador;
     }
 
@@ -48,32 +48,7 @@ public class InscricaoService {
             throw new RecursoNaoEncontradoException("Atividade " + atividadeId + " não encontrada");
         }
 
-        List<Inscricao> ativas = inscricaoRepository.findByParticipanteIdAndStatusIn(
-                p.getId(), List.of(StatusInscricao.CONFIRMADA, StatusInscricao.LISTA_ESPERA));
-
-        // não pode ter duas inscrições ativas (confirmada ou em espera) na mesma atividade
-        for (Inscricao i : ativas) {
-            if (i.getAtividade().getId().equals(a.getId())) {
-                throw new RegraNegocioException("Participante já inscrito nesta atividade");
-            }
-        }
-
-        List<Inscricao> confirmadas = ativas.stream()
-                .filter(i -> i.getStatus() == StatusInscricao.CONFIRMADA)
-                .toList();
-
-        // limite de inscrições confirmadas por participante
-        if (confirmadas.size() >= LIMITE_INSCRICOES_POR_PARTICIPANTE) {
-            throw new RegraNegocioException("Limite de inscrições atingido");
-        }
-
-        // conflito de horário (somente contra inscrições confirmadas)
-        for (Inscricao i : confirmadas) {
-            Atividade outra = i.getAtividade();
-            if (outra.getInicio().isBefore(a.getFim()) && outra.getFim().isAfter(a.getInicio())) {
-                throw new RegraNegocioException("Conflito de horário com a atividade " + outra.getTitulo());
-            }
-        }
+        validador.validar(p, a);
 
         long confirmados = inscricaoRepository.countByAtividadeIdAndStatus(a.getId(), StatusInscricao.CONFIRMADA);
         long naEspera = inscricaoRepository.countByAtividadeIdAndStatus(a.getId(), StatusInscricao.LISTA_ESPERA);
@@ -86,9 +61,7 @@ public class InscricaoService {
             inscricao = inscricaoRepository.save(new Inscricao(p, a, LocalDateTime.now()));
             vagasRestantes = (int) Math.max(0, a.getVagas() - confirmados - 1);
         } else {
-            if (naEspera >= LIMITE_LISTA_ESPERA) {
-                throw new RegraNegocioException("Lista de espera cheia (limite de " + LIMITE_LISTA_ESPERA + ")");
-            }
+            validador.validarLimiteListaEspera(naEspera);
             inscricao = new Inscricao(p, a, LocalDateTime.now());
             inscricao.colocarEmListaEspera();
             inscricao = inscricaoRepository.save(inscricao);
