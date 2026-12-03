@@ -49,6 +49,12 @@ public class DadosIniciais implements CommandLineRunner {
         atividades.save(new Atividade(weti, "Kotlin para quem já sabe Java", MINICURSO,
                 dia(9, 8, 0), dia(9, 12, 0), 25));
 
+        Evento teste = eventos.save(new Evento("Evento Teste", "Sala 101",
+                LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 11)));
+
+        atividades.save(new Atividade(teste, "Atividade Teste", PALESTRA,
+                dia(10, 9, 0), dia(10, 10, 0), 5));
+
         participantes.save(new Participante("Ana Souza", "ana@exemplo.com", "UFX"));
         participantes.save(new Participante("Bruno Lima", "bruno@exemplo.com", "IFY"));
         participantes.save(new Participante("Carla Dias", "carla@exemplo.com", "UFX"));
