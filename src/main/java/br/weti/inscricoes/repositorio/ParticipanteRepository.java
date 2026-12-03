@@ -7,5 +7,5 @@ import java.util.Optional;
 
 public interface ParticipanteRepository extends JpaRepository<Participante, Long> {
 
-    Optional<Participante> findByEmail(String email);
+    Optional<Participante> findByEmailIgnoreCase(String email);
 }
