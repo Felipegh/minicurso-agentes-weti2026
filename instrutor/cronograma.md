@@ -15,6 +15,8 @@
 | 16:55–17:00 | **Fechamento** | Perguntas de discussão; lembrar `opencode auth logout` nas máquinas do lab | `slides/04-fechamento.md` |
 
 ## Pontos de atenção
+- **Modelos gratuitos somem:** confira na véspera com `opencode models opencode --refresh | grep free`
+  e teste um deles da rede do laboratório.
 - **Rate limit:** a turma inteira sai pelo mesmo IP. Tenha 2–3 provedores combinados e oriente
   a troca com `/models` logo no R00. Se o OpenCode Zen saturar, distribua a turma entre provedores.
 - **Ritmo:** se a maioria atrasar, encurte o R04 (fazer só os passos 1–3) e mantenha R05 e R06,

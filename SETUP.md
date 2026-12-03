@@ -9,7 +9,7 @@ No laboratório do evento as máquinas já vêm com Java, git e OpenCode instala
 |---|---|---|
 | Java 21 (JDK) | `java -version` | `21.x` (versões mais novas também compilam o projeto) |
 | git | `git --version` | qualquer versão recente |
-| OpenCode | `opencode --version` | `1.16.x` |
+| OpenCode | `opencode --version` | `1.19.x` (mínimo 1.18 para os modelos gratuitos) |
 | Conta no GitHub | — | para fazer o fork e abrir PR no roteiro 05 |
 
 Maven **não** precisa estar instalado: o projeto usa o Maven Wrapper (`./mvnw`, ou `mvnw.cmd` no Windows).
@@ -18,11 +18,11 @@ A primeira execução baixa o Maven e as dependências (precisa de internet).
 ### Instalando em casa (opcional)
 
 - Java 21: [Adoptium Temurin](https://adoptium.net) ou `sdk install java 21-tem` (SDKMAN).
-- OpenCode: `npm install -g opencode-ai@1.16` ou `curl -fsSL https://opencode.ai/install | bash`.
+- OpenCode: `npm install -g opencode-ai@1.19` ou `curl -fsSL https://opencode.ai/install | bash`.
 
-> **Por que fixar a versão 1.16?** O OpenCode evolui rápido e o formato de configuração mudou
-> entre versões (a documentação atual descreve um formato "V2", com `permissions` em vez de
-> `permission`). Os arquivos deste repositório foram testados com a 1.16.x.
+> **Por que fixar a versão?** O OpenCode evolui rápido: o plano gratuito do OpenCode Zen exige a
+> versão 1.18 ou mais nova, e a documentação atual já descreve um formato de configuração "V2"
+> (com `permissions` em vez de `permission`). Os arquivos deste repositório foram testados com a 1.19.6.
 
 ## 2. Provedor de modelo gratuito
 
@@ -33,9 +33,11 @@ requisições — se um provedor começar a recusar (`429`, "rate limit"), troqu
 ### Opção A — OpenCode Zen (modelos gratuitos do próprio OpenCode) — recomendada
 
 1. Na pasta do projeto, rode `opencode`.
-2. Digite `/models` e escolha um modelo do provedor **OpenCode Zen** cujo nome termina em `-free`.
-   Para ver a lista no terminal: `opencode models opencode | grep free`.
-3. Se for pedida autenticação, use `/connect` → *OpenCode Zen* e siga o link para gerar a chave.
+2. Digite `/models` e escolha um modelo do provedor **OpenCode Zen** cujo nome termina em `-free`
+   (não precisa de conta). Para ver a lista no terminal:
+   `opencode models opencode --refresh | grep free`.
+3. Se aparecer *"Model is unavailable"*, o catálogo local está desatualizado: rode o comando acima
+   com `--refresh` e escolha outro modelo `-free`. A lista de modelos gratuitos muda com frequência.
 
 ### Opção B — OpenRouter (modelos `:free`)
 
@@ -64,7 +66,7 @@ Gere uma API key gratuita no Google AI Studio e use `opencode auth login` → *G
 ```bash
 cd minicurso-agentes-weti2026
 ./mvnw test
-opencode run "Em uma frase: o que este projeto faz?"
+opencode run -m opencode/<modelo>-free "Em uma frase: o que este projeto faz?"
 ```
 
 Se o `./mvnw test` terminou com `BUILD SUCCESS` e o agente respondeu, você está pronto.

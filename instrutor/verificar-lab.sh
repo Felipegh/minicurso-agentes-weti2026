@@ -16,7 +16,7 @@ check() { # nome, comando, padrão esperado
 echo "Ferramentas:"
 check "Java 21+"            "java -version"                 'version "(2[1-9]|[3-9][0-9])'
 check "git"                 "git --version"                 'git version'
-check "OpenCode 1.16.x"     "opencode --version"            '^1\.16\.'
+check "OpenCode >= 1.18"    "opencode --version"            '^1\.(1[89]|[2-9][0-9])\.'
 echo "Rede:"
 check "GitHub"              "curl -sI https://github.com"                    'HTTP/'
 check "Maven Central"       "curl -sI https://repo.maven.apache.org/maven2/" 'HTTP/'

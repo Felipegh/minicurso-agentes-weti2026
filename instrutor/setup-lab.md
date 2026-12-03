@@ -5,8 +5,10 @@ Faça **na semana anterior** e repita no dia, 1h antes.
 ## Em cada máquina
 1. JDK 21 (Temurin) no `PATH` e `JAVA_HOME` configurado.
 2. git instalado.
-3. OpenCode **1.16.x**: `npm install -g opencode-ai@1.16` (ou o instalador oficial).
-   Não atualize na véspera: o formato do `opencode.json` mudou em versões mais novas.
+3. OpenCode **1.19.x**: `npm install -g opencode-ai@1.19` (ou o instalador oficial).
+   O plano gratuito do OpenCode Zen exige 1.18 ou mais nova. Não atualize na véspera sem
+   testar: o formato do `opencode.json` está mudando nas versões novas.
+   Rode `opencode models opencode --refresh` para atualizar o catálogo de modelos gratuitos.
 4. Um editor (VS Code, IntelliJ) para os participantes lerem os diffs.
 5. Rode o script de verificação de dentro de um clone do repositório:
    ```bash
