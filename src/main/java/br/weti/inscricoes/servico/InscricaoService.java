@@ -4,7 +4,6 @@ import br.weti.inscricoes.dominio.Atividade;
 import br.weti.inscricoes.dominio.Inscricao;
 import br.weti.inscricoes.dominio.Participante;
 import br.weti.inscricoes.dominio.StatusInscricao;
-import br.weti.inscricoes.dominio.TipoAtividade;
 import br.weti.inscricoes.repositorio.AtividadeRepository;
 import br.weti.inscricoes.repositorio.InscricaoRepository;
 import br.weti.inscricoes.repositorio.ParticipanteRepository;
@@ -145,16 +144,7 @@ public class InscricaoService {
     }
 
     private double calcularCargaHoraria(Atividade a) {
-        if (a.getTipo() == TipoAtividade.MINICURSO) {
-            return Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0;
-        }
-        if (a.getTipo() == TipoAtividade.PALESTRA) {
-            return 1;
-        }
-        if (a.getTipo() == TipoAtividade.OFICINA) {
-            return Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0 * 1.5;
-        }
-        return 0;
+        return a.getTipo().cargaHoraria(Duration.between(a.getInicio(), a.getFim()));
     }
 
     private Map<String, Object> montarResposta(Inscricao inscricao, Integer posicaoNaFila, int vagasRestantes) {
