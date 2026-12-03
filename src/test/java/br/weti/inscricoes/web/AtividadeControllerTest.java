@@ -76,6 +76,16 @@ class AtividadeControllerTest {
     }
 
     @Test
+    void respostaConfirmadaNaoIncluiPosicaoNaFila() throws Exception {
+        mvc.perform(post("/api/inscricoes")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"participanteId\": 1, \"atividadeId\": 3}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("CONFIRMADA"))
+                .andExpect(jsonPath("$.posicaoNaFila").doesNotExist());
+    }
+
+    @Test
     void decimaPrimeiraEntradaNaListaDeEsperaRetorna422() throws Exception {
         inscricaoService.inscrever(1L, 2L);
         inscricaoService.inscrever(2L, 2L);

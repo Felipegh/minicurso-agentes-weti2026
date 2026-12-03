@@ -17,7 +17,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -50,9 +49,9 @@ class InscricaoServiceTest {
 
         var resposta = service.inscrever(3L, 2L);
 
-        assertThat(resposta.get("status")).isEqualTo("LISTA_ESPERA");
-        assertThat(resposta.get("posicaoNaFila")).isEqualTo(1);
-        assertThat(resposta.get("vagasRestantes")).isEqualTo(0);
+        assertThat(resposta.status()).isEqualTo("LISTA_ESPERA");
+        assertThat(resposta.posicaoNaFila()).isEqualTo(1);
+        assertThat(resposta.vagasRestantes()).isEqualTo(0);
         assertThat(inscricoes.countByAtividadeIdAndStatus(2L, StatusInscricao.CONFIRMADA)).isEqualTo(2);
     }
 
@@ -66,8 +65,8 @@ class InscricaoServiceTest {
             decima = entrarNaListaDeEspera(criarParticipante("Espera " + i).getId(), 2L);
         }
 
-        assertThat(decima.get("status")).isEqualTo("LISTA_ESPERA");
-        assertThat(decima.get("posicaoNaFila")).isEqualTo(10);
+        assertThat(decima.status()).isEqualTo("LISTA_ESPERA");
+        assertThat(decima.posicaoNaFila()).isEqualTo(10);
         assertThat(inscricoes.countByAtividadeIdAndStatus(2L, StatusInscricao.LISTA_ESPERA)).isEqualTo(10);
     }
 
@@ -98,12 +97,12 @@ class InscricaoServiceTest {
         Atividade lotada = criarAtividade(10, "Lotada 10/12", 10, 0, 11, 0, 1);
         service.inscrever(2L, lotada.getId());
         var espera = service.inscrever(1L, lotada.getId());
-        assertThat(espera.get("status")).isEqualTo("LISTA_ESPERA");
+        assertThat(espera.status()).isEqualTo("LISTA_ESPERA");
 
         // a quarta confirmada continua permitida: a espera não conta para o limite
         var quarta = service.inscrever(1L, 3L);
 
-        assertThat(quarta.get("status")).isEqualTo("CONFIRMADA");
+        assertThat(quarta.status()).isEqualTo("CONFIRMADA");
     }
 
     @Test
@@ -111,13 +110,13 @@ class InscricaoServiceTest {
         service.inscrever(1L, 2L);
         service.inscrever(2L, 2L);
         var espera = service.inscrever(3L, 2L);
-        assertThat(espera.get("status")).isEqualTo("LISTA_ESPERA");
+        assertThat(espera.status()).isEqualTo("LISTA_ESPERA");
 
         // atividade 10h-11h sobrepõe a espera 9h-12h, mas a espera não conta como choque
         Atividade sobreposta = criarAtividade("Sobreposta 10h-11h", 10, 0, 11, 0, 10);
         var confirmada = service.inscrever(3L, sobreposta.getId());
 
-        assertThat(confirmada.get("status")).isEqualTo("CONFIRMADA");
+        assertThat(confirmada.status()).isEqualTo("CONFIRMADA");
     }
 
     @Test
@@ -139,8 +138,8 @@ class InscricaoServiceTest {
         var primeira = service.inscrever(3L, 2L);
         var segunda = service.inscrever(criarParticipante("Segundo").getId(), 2L);
 
-        assertThat(primeira.get("posicaoNaFila")).isEqualTo(1);
-        assertThat(segunda.get("posicaoNaFila")).isEqualTo(2);
+        assertThat(primeira.posicaoNaFila()).isEqualTo(1);
+        assertThat(segunda.posicaoNaFila()).isEqualTo(2);
     }
 
     @Test
@@ -161,10 +160,10 @@ class InscricaoServiceTest {
         var espera1 = service.inscrever(3L, 2L);
         var espera2 = service.inscrever(criarParticipante("Segundo da fila").getId(), 2L);
 
-        service.cancelar((Long) confirmada1.get("id"));
+        service.cancelar((Long) confirmada1.id());
 
-        assertThat(statusDa((Long) espera1.get("id"))).isEqualTo(StatusInscricao.CONFIRMADA);
-        assertThat(statusDa((Long) espera2.get("id"))).isEqualTo(StatusInscricao.LISTA_ESPERA);
+        assertThat(statusDa((Long) espera1.id())).isEqualTo(StatusInscricao.CONFIRMADA);
+        assertThat(statusDa((Long) espera2.id())).isEqualTo(StatusInscricao.LISTA_ESPERA);
         assertThat(inscricoes.countByAtividadeIdAndStatus(2L, StatusInscricao.CONFIRMADA)).isEqualTo(2);
         assertThat(service.listarListaEspera(2L))
                 .extracting(i -> i.getParticipante().getNome())
@@ -179,9 +178,9 @@ class InscricaoServiceTest {
         service.inscrever(2L, 2L);
         var espera = service.inscrever(3L, 2L);
 
-        service.cancelar((Long) espera.get("id"));
+        service.cancelar((Long) espera.id());
 
-        assertThat(statusDa((Long) espera.get("id"))).isEqualTo(StatusInscricao.CANCELADA);
+        assertThat(statusDa((Long) espera.id())).isEqualTo(StatusInscricao.CANCELADA);
         assertThat(inscricoes.countByAtividadeIdAndStatus(2L, StatusInscricao.CONFIRMADA)).isEqualTo(2);
         assertThat(service.listarListaEspera(2L)).isEmpty();
     }
@@ -195,11 +194,11 @@ class InscricaoServiceTest {
         // Carla já está na espera da Oficina (9h-12h) e confirma uma atividade sobreposta (10h-11h).
         Atividade sobreposta = criarAtividade("Sobreposta 10h-11h", 10, 0, 11, 0, 10);
         var confirmadaParalela = service.inscrever(3L, sobreposta.getId());
-        assertThat(confirmadaParalela.get("status")).isEqualTo("CONFIRMADA");
+        assertThat(confirmadaParalela.status()).isEqualTo("CONFIRMADA");
 
-        service.cancelar((Long) confirmada1.get("id"));
+        service.cancelar((Long) confirmada1.id());
 
-        assertThat(statusDa((Long) espera.get("id"))).isEqualTo(StatusInscricao.CONFIRMADA);
+        assertThat(statusDa((Long) espera.id())).isEqualTo(StatusInscricao.CONFIRMADA);
     }
 
     @Test
@@ -272,7 +271,7 @@ class InscricaoServiceTest {
     @Test
     void recusaCancelamentoDeInscricaoJaCancelada() {
         var resposta = service.inscrever(1L, 3L);
-        Long inscricaoId = (Long) resposta.get("id");
+        Long inscricaoId = (Long) resposta.id();
         service.cancelar(inscricaoId);
 
         assertThatThrownBy(() -> service.cancelar(inscricaoId))
@@ -280,7 +279,7 @@ class InscricaoServiceTest {
                 .hasMessageContaining("já cancelada");
     }
 
-    private Map<String, Object> entrarNaListaDeEspera(Long participanteId, Long atividadeId) {
+    private InscricaoResposta entrarNaListaDeEspera(Long participanteId, Long atividadeId) {
         return service.inscrever(participanteId, atividadeId);
     }
 

@@ -12,9 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class InscricaoService {
@@ -38,7 +36,7 @@ public class InscricaoService {
     }
 
     @Transactional
-    public Map<String, Object> inscrever(Long participanteId, Long atividadeId) {
+    public InscricaoResposta inscrever(Long participanteId, Long atividadeId) {
         Participante p = participanteRepository.findById(participanteId).orElse(null);
         if (p == null) {
             throw new RecursoNaoEncontradoException("Participante " + participanteId + " não encontrado");
@@ -122,21 +120,18 @@ public class InscricaoService {
         return a.getTipo().cargaHoraria(Duration.between(a.getInicio(), a.getFim()));
     }
 
-    private Map<String, Object> montarResposta(Inscricao inscricao, Integer posicaoNaFila, int vagasRestantes) {
+    private InscricaoResposta montarResposta(Inscricao inscricao, Integer posicaoNaFila, int vagasRestantes) {
         Participante p = inscricao.getParticipante();
         Atividade a = inscricao.getAtividade();
 
-        Map<String, Object> resposta = new LinkedHashMap<>();
-        resposta.put("id", inscricao.getId());
-        resposta.put("participante", p.getNome());
-        resposta.put("atividade", a.getTitulo());
-        resposta.put("status", inscricao.getStatus().name());
-        resposta.put("cargaHoraria", calcularCargaHoraria(a));
-        resposta.put("vagasRestantes", vagasRestantes);
-        if (posicaoNaFila != null) {
-            resposta.put("posicaoNaFila", posicaoNaFila);
-        }
-        return resposta;
+        return new InscricaoResposta(
+                inscricao.getId(),
+                p.getNome(),
+                a.getTitulo(),
+                inscricao.getStatus().name(),
+                calcularCargaHoraria(a),
+                vagasRestantes,
+                posicaoNaFila);
     }
 
 }
