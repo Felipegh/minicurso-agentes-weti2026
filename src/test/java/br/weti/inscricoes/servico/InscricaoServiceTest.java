@@ -68,6 +68,53 @@ class InscricaoServiceTest {
                 .doesNotThrowAnyException();
     }
 
+    @Test
+    void recusaInscricaoDuplicadaNaMesmaAtividade() {
+        service.inscrever(1L, 3L);
+
+        assertThatThrownBy(() -> service.inscrever(1L, 3L))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessageContaining("já inscrito");
+    }
+
+    @Test
+    void recusaQuintaInscricaoDoMesmoParticipante() {
+        // atividades 1, 2, 3 e 5 não se sobrepõem no horário
+        service.inscrever(1L, 1L);
+        service.inscrever(1L, 2L);
+        service.inscrever(1L, 3L);
+        service.inscrever(1L, 5L);
+
+        assertThatThrownBy(() -> service.inscrever(1L, 4L))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessageContaining("Limite");
+    }
+
+    @Test
+    void rejeitaParticipanteInexistente() {
+        assertThatThrownBy(() -> service.inscrever(999L, 3L))
+                .isInstanceOf(RecursoNaoEncontradoException.class)
+                .hasMessageContaining("Participante 999");
+    }
+
+    @Test
+    void rejeitaAtividadeInexistente() {
+        assertThatThrownBy(() -> service.inscrever(1L, 999L))
+                .isInstanceOf(RecursoNaoEncontradoException.class)
+                .hasMessageContaining("Atividade 999");
+    }
+
+    @Test
+    void recusaCancelamentoDeInscricaoJaCancelada() {
+        var resposta = service.inscrever(1L, 3L);
+        Long inscricaoId = (Long) resposta.get("id");
+        service.cancelar(inscricaoId);
+
+        assertThatThrownBy(() -> service.cancelar(inscricaoId))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessageContaining("já cancelada");
+    }
+
     private Atividade criarAtividade(String titulo, int horaInicio, int minutoInicio,
                                      int horaFim, int minutoFim) {
         var evento = eventos.findById(1L).orElseThrow();
