@@ -24,15 +24,16 @@ flowchart LR
 | Camada | Pacote | Responsabilidade | Principais classes |
 |---|---|---|---|
 | Web | `br.weti.inscricoes.web` | Expõe REST, valida entrada (`@Valid`), define status HTTP, traduz exceções em `ProblemDetail`. Sem regra de negócio. | `EventoController`, `AtividadeController`, `ParticipanteController`, `InscricaoController`, `ErroHandler` |
-| Serviço | `br.weti.inscricoes.servico` | Regras de negócio e limites transacionais. | `InscricaoService`, `ParticipanteService`, `RegraNegocioException`, `RecursoNaoEncontradoException` |
+| Serviço | `br.weti.inscricoes.servico` | Orquestração, regras de negócio, validação, notificação e limites transacionais. | `InscricaoService`, `ValidadorInscricao`, `Notificador`, `NotificadorConsole`, `InscricaoResposta`, `ParticipanteService`, `RegraNegocioException`, `RecursoNaoEncontradoException` |
 | Repositório | `br.weti.inscricoes.repositorio` | Persistência via interfaces do Spring Data JPA; consultas derivadas do nome do método. | `EventoRepository`, `AtividadeRepository`, `ParticipanteRepository`, `InscricaoRepository` |
 | Domínio | `br.weti.inscricoes.dominio` | Entidades JPA e enums. Estado alterado por métodos (`cancelar()`), sem lógica de aplicação. | `Evento`, `Atividade`, `Participante`, `Inscricao`, `TipoAtividade`, `StatusInscricao` |
 | Infraestrutura | `br.weti.inscricoes` | Bootstrap e carga inicial. | `InscricoesApplication`, `DadosIniciais` |
 
-**Fluxo de uma requisição:** Controller recebe e valida o DTO → chama o serviço → serviço aplica
-as regras e chama os repositórios → Hibernate executa o SQL no H2 → resposta é montada e
-serializada em JSON. `RegraNegocioException` vira **422** e `RecursoNaoEncontradoException` vira
-**404**, ambas como `application/problem+json` (`ErroHandler`).
+**Fluxo de uma requisição:** Controller recebe e valida o DTO → chama o serviço → o serviço delega
+as regras de elegibilidade ao `ValidadorInscricao` e chama os repositórios → Hibernate executa o
+SQL no H2 → a notificação é delegada ao `NotificadorConsole` → a resposta é montada como
+`InscricaoResposta` e serializada em JSON. `RegraNegocioException` vira **422** e
+`RecursoNaoEncontradoException` vira **404**, ambas como `application/problem+json` (`ErroHandler`).
 
 ## Entidades e relacionamentos
 

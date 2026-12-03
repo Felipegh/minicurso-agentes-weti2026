@@ -63,9 +63,9 @@ Responsabilidades:
 - Java 21. Injeção por construtor; **sem Lombok** e sem injeção por campo.
 - Nomes de domínio e métodos de negócio em **português** (`Inscricao`, `Participante`,
   `inscrever`, `cancelar`, `vagasRestantes`); anotações e APIs do framework em inglês.
-- DTOs de entrada/saída como `record` aninhados no controller (ex.: `NovaInscricao`,
-  `AtividadeResposta`). Evite novos `Map<String, Object>` como resposta — o existente em
-  `POST /api/inscricoes` é legado e faz parte do contrato.
+- DTOs como `record`. DTOs de controller podem ser aninhados (ex.: `NovaInscricao`,
+  `AtividadeResposta`); `InscricaoResposta` fica em `servico` e usa `@JsonInclude(NON_NULL)` para
+  omitir `posicaoNaFila` em inscrições confirmadas. Evite `Map<String, Object>` como resposta.
 - Preserve os nomes de campos JSON e os status HTTP atuais; mudanças de contrato exigem
   atualização do `README.md` e teste.
 - Datas em ISO-8601 (`2026-12-08T13:00:00`). Carga horária: palestra = 1h, oficina = duração × 1,5,
@@ -73,9 +73,11 @@ Responsabilidades:
 - `@Transactional` apenas em métodos de serviço que escrevem ou fazem múltiplas leituras.
 - Não introduza autenticação/autorização nem mude o escopo do projeto sem pedido explícito.
 - Lista de espera: `StatusInscricao.LISTA_ESPERA`, limite de `10` em
-  `InscricaoService.LIMITE_LISTA_ESPERA`. Espera não conta para limite de 4 nem para choque de
+  `ValidadorInscricao.LIMITE_LISTA_ESPERA`. Espera não conta para limite de 4 nem para choque de
   horário; a promoção usa a ordem `dataHora, id` e não revalida essas regras. Detalhes em
   `docs/spec-lista-espera.md`.
+- `InscricaoService` orquestra; validações ficam em `ValidadorInscricao` e notificações em
+  `Notificador`/`NotificadorConsole`. Mantenha essa separação ao evoluir as regras.
 
 ## Testes
 
