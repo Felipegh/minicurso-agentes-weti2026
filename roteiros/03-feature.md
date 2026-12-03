@@ -20,7 +20,9 @@ Hoje, quando uma atividade lota, a inscrição é recusada. Queremos uma **lista
    atividade passa automaticamente a `CONFIRMADA`, e o participante é notificado.
 3. Cancelar uma inscrição `LISTA_ESPERA` apenas a cancela (ninguém é promovido).
 4. Inscrições em lista de espera **não** contam para o limite de inscrições do participante nem
-   para o choque de horário. Na promoção, essas regras **não** são revalidadas (fora do escopo).
+   para o choque de horário. As validações de limite e de choque continuam sendo feitas no
+   momento da inscrição, considerando só as inscrições confirmadas. Na promoção, essas regras
+   **não** são revalidadas (fora do escopo).
 5. Um participante não pode estar duas vezes na mesma atividade (confirmado ou em espera).
 6. Novo endpoint `GET /api/atividades/{id}/lista-espera`: lista em ordem de chegada, com
    `posicao`, `participanteId`, `nome` e `dataHora`.
@@ -46,6 +48,11 @@ o 3 passa a confirmado e a lista de espera fica vazia.
 
 > ⚠️ **Cuidado:** o agente pode "completar" a spec com coisas que você não pediu (paginação,
 > e-mail real, novo campo no banco...). Escopo extra é código extra para revisar e manter.
+
+> ⚠️ **Cuidado:** o teste do Bug #1 (roteiro 02) espera que a 3ª inscrição na oficina seja
+> **recusada**. Com a lista de espera, ela passa a ser aceita como `LISTA_ESPERA`. Aqui mudar o
+> teste é correto, porque a especificação mudou o comportamento. Confira se o agente mudou
+> **só** o que a spec exige.
 
 > ⚠️ **Cuidado:** se a sessão ficar longa e o agente começar a "esquecer" decisões, use
 > `/compact` ou abra uma sessão nova com um resumo do que já foi feito.
