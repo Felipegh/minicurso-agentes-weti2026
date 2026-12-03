@@ -21,6 +21,9 @@ import java.util.Map;
 @Service
 public class InscricaoService {
 
+    static final int LIMITE_INSCRICOES_POR_PARTICIPANTE = 4;
+    static final int LIMITE_LISTA_ESPERA = 10;
+
     private final InscricaoRepository inscricaoRepository;
     private final ParticipanteRepository participanteRepository;
     private final AtividadeRepository atividadeRepository;
@@ -44,66 +47,61 @@ public class InscricaoService {
             throw new RecursoNaoEncontradoException("Atividade " + atividadeId + " não encontrada");
         }
 
-        List<Inscricao> doParticipante =
-                inscricaoRepository.findByParticipanteIdAndStatus(p.getId(), StatusInscricao.CONFIRMADA);
+        List<Inscricao> ativas = inscricaoRepository.findByParticipanteIdAndStatusIn(
+                p.getId(), List.of(StatusInscricao.CONFIRMADA, StatusInscricao.LISTA_ESPERA));
 
-        // não pode se inscrever duas vezes na mesma atividade
-        for (Inscricao i : doParticipante) {
+        // não pode ter duas inscrições ativas (confirmada ou em espera) na mesma atividade
+        for (Inscricao i : ativas) {
             if (i.getAtividade().getId().equals(a.getId())) {
                 throw new RegraNegocioException("Participante já inscrito nesta atividade");
             }
         }
 
-        // limite de inscrições por participante
-        if (doParticipante.size() >= 4) {
+        List<Inscricao> confirmadas = ativas.stream()
+                .filter(i -> i.getStatus() == StatusInscricao.CONFIRMADA)
+                .toList();
+
+        // limite de inscrições confirmadas por participante
+        if (confirmadas.size() >= LIMITE_INSCRICOES_POR_PARTICIPANTE) {
             throw new RegraNegocioException("Limite de inscrições atingido");
         }
 
-        // conflito de horário
-        for (Inscricao i : doParticipante) {
+        // conflito de horário (somente contra inscrições confirmadas)
+        for (Inscricao i : confirmadas) {
             Atividade outra = i.getAtividade();
             if (outra.getInicio().isBefore(a.getFim()) && outra.getFim().isAfter(a.getInicio())) {
                 throw new RegraNegocioException("Conflito de horário com a atividade " + outra.getTitulo());
             }
         }
 
-        // vagas
-        int inscritos = inscricaoRepository.findByAtividadeIdAndStatus(a.getId(), StatusInscricao.CONFIRMADA).size();
-        if (inscritos >= a.getVagas()) {
-            throw new RegraNegocioException("Atividade lotada");
-        }
+        long confirmados = inscricaoRepository.countByAtividadeIdAndStatus(a.getId(), StatusInscricao.CONFIRMADA);
+        long naEspera = inscricaoRepository.countByAtividadeIdAndStatus(a.getId(), StatusInscricao.LISTA_ESPERA);
 
-        Inscricao inscricao = inscricaoRepository.save(new Inscricao(p, a, LocalDateTime.now()));
+        Inscricao inscricao;
+        Integer posicaoNaFila = null;
+        int vagasRestantes;
 
-        // carga horária para o certificado
-        double carga;
-        if (a.getTipo() == TipoAtividade.MINICURSO) {
-            carga = Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0;
-        } else if (a.getTipo() == TipoAtividade.PALESTRA) {
-            carga = 1;
-        } else if (a.getTipo() == TipoAtividade.OFICINA) {
-            carga = Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0 * 1.5;
+        if (confirmados < a.getVagas()) {
+            inscricao = inscricaoRepository.save(new Inscricao(p, a, LocalDateTime.now()));
+            vagasRestantes = (int) Math.max(0, a.getVagas() - confirmados - 1);
         } else {
-            carga = 0;
+            if (naEspera >= LIMITE_LISTA_ESPERA) {
+                throw new RegraNegocioException("Lista de espera cheia (limite de " + LIMITE_LISTA_ESPERA + ")");
+            }
+            inscricao = new Inscricao(p, a, LocalDateTime.now());
+            inscricao.colocarEmListaEspera();
+            inscricao = inscricaoRepository.save(inscricao);
+            posicaoNaFila = (int) naEspera + 1;
+            vagasRestantes = (int) Math.max(0, a.getVagas() - confirmados);
         }
 
-        // notificação por e-mail (simulada)
-        DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
-        String corpo = "Olá, " + p.getNome() + "!\n"
-                + "Sua inscrição em \"" + a.getTitulo() + "\" foi confirmada.\n"
-                + "Início: " + a.getInicio().format(f) + "\n"
-                + "Carga horária: " + carga + "h\n"
-                + "Equipe wETI";
-        System.out.println("[EMAIL para " + p.getEmail() + "]\n" + corpo);
+        if (inscricao.getStatus() == StatusInscricao.CONFIRMADA) {
+            notificarConfirmacao(inscricao);
+        } else {
+            notificarListaEspera(inscricao, posicaoNaFila);
+        }
 
-        Map<String, Object> resposta = new LinkedHashMap<>();
-        resposta.put("id", inscricao.getId());
-        resposta.put("participante", p.getNome());
-        resposta.put("atividade", a.getTitulo());
-        resposta.put("status", inscricao.getStatus().name());
-        resposta.put("cargaHoraria", carga);
-        resposta.put("vagasRestantes", a.getVagas() - inscritos - 1);
-        return resposta;
+        return montarResposta(inscricao, posicaoNaFila, vagasRestantes);
     }
 
     @Transactional
@@ -113,16 +111,93 @@ public class InscricaoService {
         if (inscricao.getStatus() == StatusInscricao.CANCELADA) {
             throw new RegraNegocioException("Inscrição já cancelada");
         }
+
+        boolean eraConfirmada = inscricao.getStatus() == StatusInscricao.CONFIRMADA;
         inscricao.cancelar();
-        System.out.println("[EMAIL para " + inscricao.getParticipante().getEmail() + "]\n"
-                + "Sua inscrição em \"" + inscricao.getAtividade().getTitulo() + "\" foi cancelada.");
+        notificarCancelamento(inscricao);
+
+        if (eraConfirmada) {
+            // promove a inscrição em espera mais antiga, sem revalidar limite nem choque de horário
+            inscricaoRepository.findFirstByAtividadeIdAndStatusOrderByDataHoraAscIdAsc(
+                            inscricao.getAtividade().getId(), StatusInscricao.LISTA_ESPERA)
+                    .ifPresent(proxima -> {
+                        proxima.confirmar();
+                        notificarConfirmacao(proxima);
+                    });
+        }
     }
 
     public List<Inscricao> listarDoParticipante(Long participanteId) {
         return inscricaoRepository.findByParticipanteId(participanteId);
     }
 
+    public List<Inscricao> listarListaEspera(Long atividadeId) {
+        if (!atividadeRepository.existsById(atividadeId)) {
+            throw new RecursoNaoEncontradoException("Atividade " + atividadeId + " não encontrada");
+        }
+        return inscricaoRepository.findByAtividadeIdAndStatusOrderByDataHoraAscIdAsc(
+                atividadeId, StatusInscricao.LISTA_ESPERA);
+    }
+
     public int vagasRestantes(Atividade a) {
-        return a.getVagas() - inscricaoRepository.findByAtividadeIdAndStatus(a.getId(), StatusInscricao.CONFIRMADA).size();
+        long confirmados = inscricaoRepository.countByAtividadeIdAndStatus(a.getId(), StatusInscricao.CONFIRMADA);
+        return (int) Math.max(0, a.getVagas() - confirmados);
+    }
+
+    private double calcularCargaHoraria(Atividade a) {
+        if (a.getTipo() == TipoAtividade.MINICURSO) {
+            return Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0;
+        }
+        if (a.getTipo() == TipoAtividade.PALESTRA) {
+            return 1;
+        }
+        if (a.getTipo() == TipoAtividade.OFICINA) {
+            return Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0 * 1.5;
+        }
+        return 0;
+    }
+
+    private Map<String, Object> montarResposta(Inscricao inscricao, Integer posicaoNaFila, int vagasRestantes) {
+        Participante p = inscricao.getParticipante();
+        Atividade a = inscricao.getAtividade();
+
+        Map<String, Object> resposta = new LinkedHashMap<>();
+        resposta.put("id", inscricao.getId());
+        resposta.put("participante", p.getNome());
+        resposta.put("atividade", a.getTitulo());
+        resposta.put("status", inscricao.getStatus().name());
+        resposta.put("cargaHoraria", calcularCargaHoraria(a));
+        resposta.put("vagasRestantes", vagasRestantes);
+        if (posicaoNaFila != null) {
+            resposta.put("posicaoNaFila", posicaoNaFila);
+        }
+        return resposta;
+    }
+
+    private void notificarConfirmacao(Inscricao inscricao) {
+        Participante p = inscricao.getParticipante();
+        Atividade a = inscricao.getAtividade();
+        DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
+        String corpo = "Olá, " + p.getNome() + "!\n"
+                + "Sua inscrição em \"" + a.getTitulo() + "\" foi confirmada.\n"
+                + "Início: " + a.getInicio().format(f) + "\n"
+                + "Carga horária: " + calcularCargaHoraria(a) + "h\n"
+                + "Equipe wETI";
+        System.out.println("[EMAIL para " + p.getEmail() + "]\n" + corpo);
+    }
+
+    private void notificarListaEspera(Inscricao inscricao, int posicaoNaFila) {
+        Participante p = inscricao.getParticipante();
+        Atividade a = inscricao.getAtividade();
+        System.out.println("[EMAIL para " + p.getEmail() + "]\n"
+                + "Olá, " + p.getNome() + "!\n"
+                + "A atividade \"" + a.getTitulo() + "\" está lotada. "
+                + "Você está na lista de espera na posição " + posicaoNaFila + ".\n"
+                + "Equipe wETI");
+    }
+
+    private void notificarCancelamento(Inscricao inscricao) {
+        System.out.println("[EMAIL para " + inscricao.getParticipante().getEmail() + "]\n"
+                + "Sua inscrição em \"" + inscricao.getAtividade().getTitulo() + "\" foi cancelada.");
     }
 }

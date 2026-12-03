@@ -63,8 +63,9 @@ curl -X POST localhost:8080/api/inscricoes -H 'Content-Type: application/json' \
 | GET | `/api/eventos/{id}/atividades` | atividades do evento, com vagas restantes |
 | POST | `/api/participantes` | cadastra participante (`nome`, `email`, `instituicao`) |
 | GET | `/api/participantes/{id}/inscricoes` | inscrições do participante |
-| POST | `/api/inscricoes` | inscreve (`participanteId`, `atividadeId`) |
-| DELETE | `/api/inscricoes/{id}` | cancela uma inscrição |
+| POST | `/api/inscricoes` | inscreve (`participanteId`, `atividadeId`); se lotada, entra na lista de espera |
+| DELETE | `/api/inscricoes/{id}` | cancela uma inscrição e promove a espera mais antiga |
+| GET | `/api/atividades/{id}/lista-espera` | lista de espera em ordem de chegada |
 
 > O código tem **problemas de propósito** — bugs, dívida técnica e falta de testes e documentação.
 > Encontrá-los e resolvê-los com a ajuda do agente é o objetivo dos roteiros.

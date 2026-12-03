@@ -23,7 +23,7 @@ flowchart LR
 
 | Camada | Pacote | Responsabilidade | Principais classes |
 |---|---|---|---|
-| Web | `br.weti.inscricoes.web` | Expõe REST, valida entrada (`@Valid`), define status HTTP, traduz exceções em `ProblemDetail`. Sem regra de negócio. | `EventoController`, `ParticipanteController`, `InscricaoController`, `ErroHandler` |
+| Web | `br.weti.inscricoes.web` | Expõe REST, valida entrada (`@Valid`), define status HTTP, traduz exceções em `ProblemDetail`. Sem regra de negócio. | `EventoController`, `AtividadeController`, `ParticipanteController`, `InscricaoController`, `ErroHandler` |
 | Serviço | `br.weti.inscricoes.servico` | Regras de negócio e limites transacionais. | `InscricaoService`, `ParticipanteService`, `RegraNegocioException`, `RecursoNaoEncontradoException` |
 | Repositório | `br.weti.inscricoes.repositorio` | Persistência via interfaces do Spring Data JPA; consultas derivadas do nome do método. | `EventoRepository`, `AtividadeRepository`, `ParticipanteRepository`, `InscricaoRepository` |
 | Domínio | `br.weti.inscricoes.dominio` | Entidades JPA e enums. Estado alterado por métodos (`cancelar()`), sem lógica de aplicação. | `Evento`, `Atividade`, `Participante`, `Inscricao`, `TipoAtividade`, `StatusInscricao` |
@@ -66,6 +66,8 @@ classDiagram
         +Long id
         +LocalDateTime dataHora
         +StatusInscricao status
+        +colocarEmListaEspera()
+        +confirmar()
         +cancelar()
     }
 
@@ -79,6 +81,7 @@ classDiagram
     class StatusInscricao {
         <<enumeration>>
         CONFIRMADA
+        LISTA_ESPERA
         CANCELADA
     }
 
@@ -105,7 +108,9 @@ classDiagram
   simples tabela de junção.
 - Não há `cascade` nem `orphanRemoval`; não existem endpoints para excluir evento, atividade ou
   participante.
-- `Inscricao` nasce com status `CONFIRMADA`; `cancelar()` muda para `CANCELADA`.
+- `Inscricao` nasce com status `CONFIRMADA`. Se a atividade está lotada, o serviço chama
+  `colocarEmListaEspera()` antes de salvar. A promoção chama `confirmar()` e o cancelamento chama
+  `cancelar()`; `CANCELADA` é terminal.
 
 ## Endpoints
 
@@ -119,9 +124,10 @@ Base: `http://localhost:8080`. Datas/horas em ISO-8601; enums em maiúsculas.
 | `POST` | `/api/eventos/{id}/atividades` | `{ titulo, tipo, inicio, fim, vagas }` | `AtividadeResposta` | `201` | Cria atividade no evento. `tipo` ∈ `MINICURSO`, `PALESTRA`, `OFICINA`; `vagas >= 1`; `fim` deve ser depois de `inicio` (**422**); evento inexistente **404**. |
 | `POST` | `/api/participantes` | `{ nome, email, instituicao }` | `Participante` | `201` | Cadastra participante. `nome` e `email` obrigatórios; e-mail normalizado e único (**422** se duplicado). |
 | `GET` | `/api/participantes/{id}` | — | `Participante` | `200` | Busca participante; inexistente **404**. |
-| `GET` | `/api/participantes/{id}/inscricoes` | — | `Inscricao[]` | `200` | Inscrições do participante (confirmadas e canceladas); participante inexistente **404**. |
-| `POST` | `/api/inscricoes` | `{ participanteId, atividadeId }` | `{ id, participante, atividade, status, cargaHoraria, vagasRestantes }` | `201` | Cria inscrição `CONFIRMADA`. Participante/atividade inexistentes **404**; regras de negócio violadas **422**. |
-| `DELETE` | `/api/inscricoes/{id}` | — | — | `204` | Cancela inscrição (`CANCELADA`). Inexistente **404**; já cancelada **422**. |
+| `GET` | `/api/participantes/{id}/inscricoes` | — | `Inscricao[]` | `200` | Inscrições do participante (confirmadas, em espera e canceladas); participante inexistente **404**. |
+| `POST` | `/api/inscricoes` | `{ participanteId, atividadeId }` | `{ id, participante, atividade, status, cargaHoraria, vagasRestantes }` + `posicaoNaFila` se em espera | `201` | Cria inscrição `CONFIRMADA` ou, se lotada, `LISTA_ESPERA` com `posicaoNaFila`. Participante/atividade inexistentes **404**; regras de negócio violadas **422**. |
+| `DELETE` | `/api/inscricoes/{id}` | — | — | `204` | Cancela inscrição. Se era `CONFIRMADA`, promove a `LISTA_ESPERA` mais antiga da atividade. Inexistente **404**; já cancelada **422**. |
+| `GET` | `/api/atividades/{id}/lista-espera` | — | `ItemListaEspera[]` | `200` | Lista a espera em ordem de chegada, com `posicao`, `participanteId`, `nome` e `dataHora`. Atividade inexistente **404**. |
 
 ### Exemplo de resposta — `AtividadeResposta`
 
@@ -137,16 +143,54 @@ Base: `http://localhost:8080`. Datas/horas em ISO-8601; enums em maiúsculas.
 }
 ```
 
+### Exemplo de resposta — lista de espera
+
+`POST /api/inscricoes` em atividade lotada:
+
+```json
+{
+  "id": 3,
+  "participante": "Carla Dias",
+  "atividade": "Oficina de Git",
+  "status": "LISTA_ESPERA",
+  "cargaHoraria": 4.5,
+  "vagasRestantes": 0,
+  "posicaoNaFila": 1
+}
+```
+
+### Exemplo de resposta — `GET /api/atividades/{id}/lista-espera`
+
+```json
+[
+  { "posicao": 1, "participanteId": 3, "nome": "Carla Dias", "dataHora": "2026-12-03T15:00:00" }
+]
+```
+
 ### Regras aplicadas em `POST /api/inscricoes`
 
-1. Participante e atividade precisam existir.
-2. Não pode haver outra inscrição `CONFIRMADA` do mesmo participante na mesma atividade.
-3. Máximo de **4** inscrições `CONFIRMADA` por participante.
-4. Sem sobreposição de horário com atividades já confirmadas (intervalos adjacentes não conflitam).
-5. Precisa haver vaga: `inscritos < vagas`.
-6. Carga horária: palestra = 1h; oficina = duração × 1,5; minicurso = duração.
+Ordem de avaliação (define qual erro prevalece):
 
-Inscrições `CANCELADA` não contam para duplicidade, limite, conflito nem vagas.
+1. Participante precisa existir → senão **404**.
+2. Atividade precisa existir → senão **404**.
+3. Sem inscrição **ativa** (`CONFIRMADA` ou `LISTA_ESPERA`) do participante na mesma atividade →
+   senão **422**.
+4. Máximo de **4** inscrições `CONFIRMADA` por participante → senão **422**.
+5. Sem sobreposição de horário com atividades **confirmadas** (intervalos adjacentes não
+   conflitam) → senão **422**.
+6. Se `confirmados < vagas`: cria `CONFIRMADA` (**201**).
+7. Se lotada e a espera tem menos de **10**: cria `LISTA_ESPERA` (**201**) com `posicaoNaFila`.
+8. Se lotada e a espera tem **10**: **422** `"Lista de espera cheia (limite de 10)"`.
+
+Outras regras:
+
+- `vagasRestantes = max(0, vagas - confirmados)`; lista de espera **não** consome vaga.
+- Inscrições `LISTA_ESPERA` **não** contam para o limite de 4 nem para conflito de horário.
+- Cancelar uma `CONFIRMADA` promove a `LISTA_ESPERA` mais antiga (ordem por `dataHora`, desempate
+  por `id`), sem revalidar limite ou choque.
+- Cancelar uma `LISTA_ESPERA` apenas a cancela; ninguém é promovido.
+- Inscrições `CANCELADA` não contam para duplicidade, limite, conflito, vagas nem espera.
+- Carga horária: palestra = 1h; oficina = duração × 1,5; minicurso = duração.
 
 ## Erros
 
@@ -172,15 +216,17 @@ Formato `ProblemDetail` (`application/problem+json`):
 
 - Sem autenticação/autorização: todos os endpoints são abertos.
 - H2 em memória: dados criados via API são perdidos ao reiniciar; o seed é recriado.
-- Validações de vagas/duplicidade não são atômicas; requisições concorrentes podem furar limites.
-- `GET /api/eventos/{id}/atividades` não valida a existência do evento (retorna `200 []`).
-- O “e-mail” de confirmação/cancelamento é apenas `System.out.println`.
-- Consultas como `findByAtividadeIdAndStatus(...).size()` carregam as linhas para contar, em vez de
-  usar `count`.
+- Validações de vagas, duplicidade e limite da espera não são atômicas; requisições concorrentes
+  podem furar limites (não há lock nem constraint única por atividade/participante).
+- `GET /api/eventos/{id}/atividades` não valida a existência do evento (retorna `200 []`), enquanto
+  `GET /api/atividades/{id}/lista-espera` retorna **404**.
+- O “e-mail” de confirmação, espera, promoção e cancelamento é apenas `System.out.println`.
+- A promoção não revalida limite de 4 nem choque de horário (decisão de escopo da spec).
 
 ## Referências
 
 - `README.md` — visão geral e roteiros do minicurso.
 - `AGENTS.md` — comandos e convenções para agentes de codificação.
+- `docs/spec-lista-espera.md` — especificação da lista de espera (R1–R7).
 - `docs/notas-legado.md` — regras herdadas do sistema anterior.
 - `src/main/java/br/weti/inscricoes/DadosIniciais.java` — dados de exemplo e IDs do seed.

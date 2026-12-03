@@ -37,6 +37,14 @@ public class Inscricao {
         this.status = StatusInscricao.CONFIRMADA;
     }
 
+    public void colocarEmListaEspera() {
+        this.status = StatusInscricao.LISTA_ESPERA;
+    }
+
+    public void confirmar() {
+        this.status = StatusInscricao.CONFIRMADA;
+    }
+
     public void cancelar() {
         this.status = StatusInscricao.CANCELADA;
     }

@@ -72,6 +72,10 @@ Responsabilidades:
   minicurso = duração.
 - `@Transactional` apenas em métodos de serviço que escrevem ou fazem múltiplas leituras.
 - Não introduza autenticação/autorização nem mude o escopo do projeto sem pedido explícito.
+- Lista de espera: `StatusInscricao.LISTA_ESPERA`, limite de `10` em
+  `InscricaoService.LIMITE_LISTA_ESPERA`. Espera não conta para limite de 4 nem para choque de
+  horário; a promoção usa a ordem `dataHora, id` e não revalida essas regras. Detalhes em
+  `docs/spec-lista-espera.md`.
 
 ## Testes
 
