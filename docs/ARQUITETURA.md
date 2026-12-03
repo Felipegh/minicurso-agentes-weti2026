@@ -122,6 +122,7 @@ Base: `http://localhost:8080`. Datas/horas em ISO-8601; enums em maiúsculas.
 | `GET` | `/api/eventos` | — | `Evento[]` | `200` | Lista todos os eventos. |
 | `POST` | `/api/eventos` | `{ nome, local, dataInicio, dataFim }` | `Evento` | `201` | Cria evento. `nome`, `dataInicio` e `dataFim` obrigatórios; `dataFim` não pode ser anterior a `dataInicio` (**422**). |
 | `GET` | `/api/eventos/{id}/atividades` | — | `AtividadeResposta[]` | `200` | Atividades do evento, ordenadas por início, com `vagasRestantes`. Evento inexistente retorna lista vazia. |
+| `GET` | `/api/eventos/{id}/participantes` | `?status=CONFIRMADA` (opcional) | `ParticipanteResposta[]` | `200` | Participantes distintos com inscrição no status informado em qualquer atividade do evento, ordenados por nome. Padrão `CONFIRMADA`; aceita `LISTA_ESPERA` e `CANCELADA`. Evento inexistente **404**. |
 | `POST` | `/api/eventos/{id}/atividades` | `{ titulo, tipo, inicio, fim, vagas }` | `AtividadeResposta` | `201` | Cria atividade no evento. `tipo` ∈ `MINICURSO`, `PALESTRA`, `OFICINA`; `vagas >= 1`; `fim` deve ser depois de `inicio` (**422**); evento inexistente **404**. |
 | `POST` | `/api/participantes` | `{ nome, email, instituicao }` | `Participante` | `201` | Cadastra participante. `nome` e `email` obrigatórios; e-mail normalizado e único (**422** se duplicado). |
 | `GET` | `/api/participantes/{id}` | — | `Participante` | `200` | Busca participante; inexistente **404**. |

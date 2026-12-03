@@ -25,4 +25,7 @@ public interface InscricaoRepository extends JpaRepository<Inscricao, Long> {
     long countByAtividadeIdAndStatus(Long atividadeId, StatusInscricao status);
 
     List<Inscricao> findByParticipanteId(Long participanteId);
+
+    List<Inscricao> findByAtividadeEventoIdAndStatusOrderByParticipanteNomeAsc(
+            Long eventoId, StatusInscricao status);
 }

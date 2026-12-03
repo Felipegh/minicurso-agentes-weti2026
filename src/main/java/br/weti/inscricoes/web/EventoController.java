@@ -2,6 +2,7 @@ package br.weti.inscricoes.web;
 
 import br.weti.inscricoes.dominio.Atividade;
 import br.weti.inscricoes.dominio.Evento;
+import br.weti.inscricoes.dominio.StatusInscricao;
 import br.weti.inscricoes.dominio.TipoAtividade;
 import br.weti.inscricoes.repositorio.AtividadeRepository;
 import br.weti.inscricoes.repositorio.EventoRepository;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -64,6 +66,17 @@ public class EventoController {
                 .toList();
     }
 
+    @GetMapping("/{id}/participantes")
+    public List<ParticipanteResposta> participantes(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "CONFIRMADA") StatusInscricao status) {
+        eventoRepository.findById(id)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Evento " + id + " não encontrado"));
+        return inscricaoService.listarParticipantesDoEvento(id, status).stream()
+                .map(p -> new ParticipanteResposta(p.getId(), p.getNome(), p.getEmail(), p.getInstituicao()))
+                .toList();
+    }
+
     @PostMapping("/{id}/atividades")
     @ResponseStatus(HttpStatus.CREATED)
     public AtividadeResposta criarAtividade(@PathVariable Long id, @Valid @RequestBody NovaAtividade req) {
@@ -89,5 +102,8 @@ public class EventoController {
 
     public record AtividadeResposta(Long id, String titulo, String tipo, LocalDateTime inicio,
                                     LocalDateTime fim, int vagas, int vagasRestantes) {
+    }
+
+    public record ParticipanteResposta(Long id, String nome, String email, String instituicao) {
     }
 }

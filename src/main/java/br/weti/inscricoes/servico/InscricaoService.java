@@ -12,7 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class InscricaoService {
@@ -109,6 +111,15 @@ public class InscricaoService {
         }
         return inscricaoRepository.findByAtividadeIdAndStatusOrderByDataHoraAscIdAsc(
                 atividadeId, StatusInscricao.LISTA_ESPERA);
+    }
+
+    public List<Participante> listarParticipantesDoEvento(Long eventoId, StatusInscricao status) {
+        Map<Long, Participante> porId = new LinkedHashMap<>();
+        for (Inscricao inscricao : inscricaoRepository
+                .findByAtividadeEventoIdAndStatusOrderByParticipanteNomeAsc(eventoId, status)) {
+            porId.putIfAbsent(inscricao.getParticipante().getId(), inscricao.getParticipante());
+        }
+        return List.copyOf(porId.values());
     }
 
     public int vagasRestantes(Atividade a) {

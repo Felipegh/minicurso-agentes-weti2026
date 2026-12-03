@@ -61,6 +61,7 @@ curl -X POST localhost:8080/api/inscricoes -H 'Content-Type: application/json' \
 |---|---|---|
 | GET | `/api/eventos` | lista eventos |
 | GET | `/api/eventos/{id}/atividades` | atividades do evento, com vagas restantes |
+| GET | `/api/eventos/{id}/participantes` | participantes do evento (confirmados por padrão; `?status=LISTA_ESPERA` filtra) |
 | POST | `/api/participantes` | cadastra participante (`nome`, `email`, `instituicao`) |
 | GET | `/api/participantes/{id}/inscricoes` | inscrições do participante |
 | POST | `/api/inscricoes` | inscreve (`participanteId`, `atividadeId`); se lotada, entra na lista de espera |
