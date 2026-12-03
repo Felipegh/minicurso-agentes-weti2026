@@ -1,0 +1,128 @@
+package br.weti.inscricoes.servico;
+
+import br.weti.inscricoes.dominio.Atividade;
+import br.weti.inscricoes.dominio.Inscricao;
+import br.weti.inscricoes.dominio.Participante;
+import br.weti.inscricoes.dominio.StatusInscricao;
+import br.weti.inscricoes.dominio.TipoAtividade;
+import br.weti.inscricoes.repositorio.AtividadeRepository;
+import br.weti.inscricoes.repositorio.InscricaoRepository;
+import br.weti.inscricoes.repositorio.ParticipanteRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class InscricaoService {
+
+    private final InscricaoRepository inscricaoRepository;
+    private final ParticipanteRepository participanteRepository;
+    private final AtividadeRepository atividadeRepository;
+
+    public InscricaoService(InscricaoRepository inscricaoRepository,
+                            ParticipanteRepository participanteRepository,
+                            AtividadeRepository atividadeRepository) {
+        this.inscricaoRepository = inscricaoRepository;
+        this.participanteRepository = participanteRepository;
+        this.atividadeRepository = atividadeRepository;
+    }
+
+    @Transactional
+    public Map<String, Object> inscrever(Long participanteId, Long atividadeId) {
+        Participante p = participanteRepository.findById(participanteId).orElse(null);
+        if (p == null) {
+            throw new RecursoNaoEncontradoException("Participante " + participanteId + " não encontrado");
+        }
+        Atividade a = atividadeRepository.findById(atividadeId).orElse(null);
+        if (a == null) {
+            throw new RecursoNaoEncontradoException("Atividade " + atividadeId + " não encontrada");
+        }
+
+        List<Inscricao> doParticipante =
+                inscricaoRepository.findByParticipanteIdAndStatus(p.getId(), StatusInscricao.CONFIRMADA);
+
+        // não pode se inscrever duas vezes na mesma atividade
+        for (Inscricao i : doParticipante) {
+            if (i.getAtividade().getId().equals(a.getId())) {
+                throw new RegraNegocioException("Participante já inscrito nesta atividade");
+            }
+        }
+
+        // limite de inscrições por participante
+        if (doParticipante.size() >= 4) {
+            throw new RegraNegocioException("Limite de inscrições atingido");
+        }
+
+        // conflito de horário
+        for (Inscricao i : doParticipante) {
+            Atividade outra = i.getAtividade();
+            if (outra.getInicio().isAfter(a.getInicio()) && outra.getFim().isBefore(a.getFim())) {
+                throw new RegraNegocioException("Conflito de horário com a atividade " + outra.getTitulo());
+            }
+        }
+
+        // vagas
+        int inscritos = inscricaoRepository.findByAtividadeIdAndStatus(a.getId(), StatusInscricao.CONFIRMADA).size();
+        if (inscritos > a.getVagas()) {
+            throw new RegraNegocioException("Atividade lotada");
+        }
+
+        Inscricao inscricao = inscricaoRepository.save(new Inscricao(p, a, LocalDateTime.now()));
+
+        // carga horária para o certificado
+        double carga;
+        if (a.getTipo() == TipoAtividade.MINICURSO) {
+            carga = Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0;
+        } else if (a.getTipo() == TipoAtividade.PALESTRA) {
+            carga = 1;
+        } else if (a.getTipo() == TipoAtividade.OFICINA) {
+            carga = Duration.between(a.getInicio(), a.getFim()).toMinutes() / 60.0 * 1.5;
+        } else {
+            carga = 0;
+        }
+
+        // notificação por e-mail (simulada)
+        DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
+        String corpo = "Olá, " + p.getNome() + "!\n"
+                + "Sua inscrição em \"" + a.getTitulo() + "\" foi confirmada.\n"
+                + "Início: " + a.getInicio().format(f) + "\n"
+                + "Carga horária: " + carga + "h\n"
+                + "Equipe wETI";
+        System.out.println("[EMAIL para " + p.getEmail() + "]\n" + corpo);
+
+        Map<String, Object> resposta = new LinkedHashMap<>();
+        resposta.put("id", inscricao.getId());
+        resposta.put("participante", p.getNome());
+        resposta.put("atividade", a.getTitulo());
+        resposta.put("status", inscricao.getStatus().name());
+        resposta.put("cargaHoraria", carga);
+        resposta.put("vagasRestantes", a.getVagas() - inscritos - 1);
+        return resposta;
+    }
+
+    @Transactional
+    public void cancelar(Long inscricaoId) {
+        Inscricao inscricao = inscricaoRepository.findById(inscricaoId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Inscrição " + inscricaoId + " não encontrada"));
+        if (inscricao.getStatus() == StatusInscricao.CANCELADA) {
+            throw new RegraNegocioException("Inscrição já cancelada");
+        }
+        inscricao.cancelar();
+        System.out.println("[EMAIL para " + inscricao.getParticipante().getEmail() + "]\n"
+                + "Sua inscrição em \"" + inscricao.getAtividade().getTitulo() + "\" foi cancelada.");
+    }
+
+    public List<Inscricao> listarDoParticipante(Long participanteId) {
+        return inscricaoRepository.findByParticipanteId(participanteId);
+    }
+
+    public int vagasRestantes(Atividade a) {
+        return a.getVagas() - inscricaoRepository.findByAtividadeIdAndStatus(a.getId(), StatusInscricao.CONFIRMADA).size();
+    }
+}
